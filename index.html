@@ -546,7 +546,7 @@
         // --- Core Encryption & Decryption Engine ---
         
         /**
-         * Encrypts a File object and uploads it to GitHub
+         * Encrypts a File object and uploads it to GitHub (skips encryption if no key)
          */
         async function encryptAndUpload(file) {
             return new Promise((resolve, reject) => {
@@ -562,21 +562,35 @@
 
                 reader.onload = async (e) => {
                     try {
-                        showProgress(true, 50); // Start encryption phase
+                        showProgress(true, 50); // Start processing phase
                         
                         // 1. Read file as Data URL (Base64 representation containing mime type)
                         const fileDataUrl = e.target.result;
                         
-                        // 2. Encrypt string using AES-256
-                        // CryptoJS handles the IV creation automatically under the hood when passing a string key
-                        const ciphertext = CryptoJS.AES.encrypt(fileDataUrl, State.encKey).toString();
+                        let encodedContent;
+                        let message;
                         
-                        showProgress(true, 75); // Start upload phase
+                        if (State.encKey) {
+                            // 2. Encrypt string using AES-256
+                            // CryptoJS handles the IV creation automatically under the hood when passing a string key
+                            const ciphertext = CryptoJS.AES.encrypt(fileDataUrl, State.encKey).toString();
+                            
+                            showProgress(true, 75); // Start upload phase
 
-                        // 3. Prepare payload for GitHub
-                        // GitHub requires content to be base64 encoded. Our ciphertext is base64, 
-                        // but we encode it again to ensure safe transport via API json body.
-                        const encodedContent = btoa(unescape(encodeURIComponent(ciphertext)));
+                            // 3. Prepare payload for GitHub
+                            // GitHub requires content to be base64 encoded. Our ciphertext is base64, 
+                            // but we encode it again to ensure safe transport via API json body.
+                            encodedContent = btoa(unescape(encodeURIComponent(ciphertext)));
+                            message = `DMS Upload: ${file.name} (Encrypted)`;
+                        } else {
+                            // Skip encryption, upload raw data URL
+                            showProgress(true, 75); // Start upload phase
+                            
+                            // Encode the entire data URL for GitHub
+                            encodedContent = btoa(unescape(encodeURIComponent(fileDataUrl)));
+                            message = `DMS Upload: ${file.name}`;
+                        }
+
                         const filePath = State.currentPath ? `${State.currentPath}/${file.name}` : file.name;
 
                         // 4. Check if file exists to get SHA (for updating)
@@ -589,7 +603,7 @@
 
                         // 5. Upload via API
                         const body = {
-                            message: `DMS Upload: ${file.name} (Encrypted)`,
+                            message: message,
                             content: encodedContent
                         };
                         if (sha) body.sha = sha;
@@ -609,7 +623,7 @@
         }
 
         /**
-         * Downloads, decrypts and triggers local save
+         * Downloads and decrypts (if needed) and triggers local save
          */
         async function downloadAndDecrypt(fileItem) {
             const btnId = `btn-dl-${fileItem.sha}`;
@@ -626,30 +640,40 @@
                 if (!res.ok) throw new Error("Failed to fetch file from GitHub");
                 const fileData = await res.json();
                 
-                showProgress(true, 60); // Decrypting
+                showProgress(true, 60); // Processing
 
-                // 2. Decode GitHub's base64 to get our ciphertext string
-                const ciphertext = decodeURIComponent(escape(atob(fileData.content.replace(/\n/g, ''))));
+                // 2. Decode GitHub's base64
+                const decodedContent = decodeURIComponent(escape(atob(fileData.content.replace(/\n/g, ''))));
                 
-                // 3. Decrypt the ciphertext back to the original Data URL
-                const decryptedBytes = CryptoJS.AES.decrypt(ciphertext, State.encKey);
-                const decryptedDataUrl = decryptedBytes.toString(CryptoJS.enc.Utf8);
+                let dataUrl;
+                
+                if (State.encKey) {
+                    // 3. Decrypt the ciphertext back to the original Data URL
+                    const decryptedBytes = CryptoJS.AES.decrypt(decodedContent, State.encKey);
+                    dataUrl = decryptedBytes.toString(CryptoJS.enc.Utf8);
 
-                if (!decryptedDataUrl || !decryptedDataUrl.startsWith('data:')) {
-                    throw new Error("Decryption failed. Incorrect Master Key or file is corrupted/not encrypted.");
+                    if (!dataUrl || !dataUrl.startsWith('data:')) {
+                        throw new Error("Decryption failed. Incorrect Master Key or file is corrupted/not encrypted.");
+                    }
+                } else {
+                    // No encryption, decodedContent is the data URL
+                    dataUrl = decodedContent;
+                    if (!dataUrl || !dataUrl.startsWith('data:')) {
+                        throw new Error("File is corrupted or not a valid data URL.");
+                    }
                 }
 
                 showProgress(true, 100);
 
                 // 4. Trigger browser download
                 const link = document.createElement('a');
-                link.href = decryptedDataUrl;
+                link.href = dataUrl;
                 link.download = fileItem.name;
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);
                 
-                showToast(`Decrypted and downloaded: ${fileItem.name}`, 'success');
+                showToast(`Downloaded: ${fileItem.name}`, 'success');
 
             } catch (error) {
                 console.error(error);
@@ -1139,8 +1163,8 @@
             State.isUploading = false;
             
             if (successCount > 0) {
-                showToast(`Successfully encrypted & uploaded ${successCount} file(s).`, 'success');
-                fetchFiles(); // Refresh view
+                showToast(`Successfully uploaded ${successCount} file(s).`, 'success');
+                window.location.reload(); // Auto refresh the page after successful upload
             }
         }
 
