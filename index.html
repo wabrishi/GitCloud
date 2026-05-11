@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitCloud DMS - Encrypted File Manager</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- CryptoJS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        primary: '#6366f1', // Indigo 500
+                        primaryHover: '#4f46e5', // Indigo 600
+                        dark: '#0f172a',    // Slate 900
+                        darker: '#020617',  // Slate 950
+                        panel: '#1e293b',   // Slate 800
+                        borderDark: '#334155' // Slate 700
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #020617; color: #f8fafc; font-family: 'Inter', sans-serif; }
+        .glass-panel { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.05); }
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+        .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* Custom Scrollbar for file list */
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        @keyframes slideDown { from { transform: translateY(-20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .animate-slide-down { animation: slideDown 0.3s ease-out forwards; }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
+
+        /* File input overlay */
+        .drag-active { border-color: #6366f1 !important; background-color: rgba(99, 102, 241, 0.1) !important; }
+    </style>
+</head>
+<body class="h-screen w-full flex overflow-hidden bg-darker selection:bg-primary selection:text-white">
+
+    <div id="toast-container" class="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none"></div>
+
+    <div id="auth-screen" class="fixed inset-0 z-50 bg-darker flex items-center justify-center animate-fade-in transition-opacity duration-300">
+        <div class="glass-panel w-full max-w-md p-8 rounded-2xl shadow-2xl border border-borderDark relative overflow-hidden">
+            <!-- decorative background blob -->
+            <div class="absolute -top-20 -right-20 w-40 h-40 bg-primary/20 rounded-full blur-3xl"></div>
+            
+            <div class="text-center mb-8 relative z-10">
+                <div class="w-16 h-16 bg-panel border border-borderDark rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
+                    <i class="fa-solid fa-cloud-bolt text-3xl text-primary"></i>
+                </div>
+                <h1 class="text-2xl font-bold">GitCloud DMS</h1>
+                <p class="text-sm text-slate-400 mt-1">End-to-End Encrypted File Manager</p>
+            </div>
+
+            <div class="space-y-4 relative z-10">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">GitHub Authentication</label>
+                    <div class="relative">
+                        <i class="fa-brands fa-github absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400"></i>
+                        <input type="password" id="auth-token" class="w-full bg-dark border border-borderDark rounded-lg pl-10 pr-3 py-3 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all placeholder-slate-600" placeholder="Personal Access Token (PAT)">
+                    </div>
+                    <div class="flex justify-between items-center mt-1">
+                        <a href="https://github.com/settings/tokens/new?scopes=repo&description=GitCloud%20DMS" target="_blank" class="text-[10px] text-primary hover:underline"><i class="fa-solid fa-external-link-alt mr-1"></i>Generate Token</a>
+                        <span class="text-[10px] text-slate-500">Requires 'repo' scope</span>
+                    </div>
+                </div>
+
+                <div class="border-t border-borderDark pt-4">
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Security</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-key absolute left-3 top-1/2 transform -translate-y-1/2 text-amber-500"></i>
+                        <input type="password" id="auth-enc-key" class="w-full bg-dark border border-borderDark rounded-lg pl-10 pr-3 py-3 text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all text-amber-100 placeholder-slate-600" placeholder="Master Encryption Key">
+                    </div>
+                    <p class="text-[10px] text-slate-500 mt-1 text-center"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Never stored. If lost, files cannot be decrypted.</p>
+                </div>
+
+                <button id="btn-login" onclick="login()" class="w-full bg-primary hover:bg-primaryHover text-white font-medium py-3 rounded-lg transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 mt-4">
+                    <span>Connect & Authenticate</span> <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Modal -->
+    <div id="custom-modal" class="fixed inset-0 z-[60] bg-darker/80 backdrop-blur-sm flex items-center justify-center hidden opacity-0 transition-opacity duration-300">
+        <div class="glass-panel w-full max-w-md p-6 rounded-xl shadow-2xl border border-borderDark transform scale-95 transition-transform duration-300" id="custom-modal-content">
+            <h3 id="modal-title" class="text-xl font-bold text-white mb-2"></h3>
+            <p id="modal-message" class="text-slate-400 text-sm mb-4 hidden"></p>
+            
+            <div id="modal-input-container" class="mb-4 hidden">
+                <input type="text" id="modal-input" class="w-full bg-dark border border-borderDark rounded-lg px-3 py-3 text-sm text-white focus:outline-none focus:border-primary transition-all">
+            </div>
+            
+            <div id="modal-toggle-container" class="mb-4 hidden flex items-center gap-3 bg-dark border border-borderDark p-3 rounded-lg cursor-pointer" onclick="document.getElementById('modal-toggle').click()">
+                <input type="checkbox" id="modal-toggle" class="w-4 h-4 rounded bg-panel border-borderDark text-primary focus:ring-primary focus:ring-offset-dark pointer-events-none">
+                <label class="text-sm font-medium text-slate-300 pointer-events-none">Make Repository Private</label>
+            </div>
+
+            <div class="flex justify-end gap-3 mt-6 pt-4 border-t border-borderDark">
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white hover:bg-dark transition-all">Cancel</button>
+                <button id="modal-confirm-btn" class="px-4 py-2 rounded-lg text-sm font-medium bg-primary hover:bg-primaryHover text-white transition-all shadow-lg shadow-primary/20">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sidebar -->
+    <aside class="w-64 border-r border-borderDark bg-panel flex flex-col hidden md:flex z-10">
+        <div class="p-4 flex items-center gap-3 border-b border-borderDark">
+            <div class="w-8 h-8 bg-gradient-to-br from-primary to-purple-600 rounded-lg flex items-center justify-center shadow-lg">
+                <i class="fa-solid fa-cloud-bolt text-white text-sm"></i>
+            </div>
+            <span class="font-bold tracking-tight">GitCloud <span class="text-primary font-normal">DMS</span></span>
+        </div>
+
+        <div class="p-4 flex-1 overflow-y-auto custom-scrollbar">
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Storage Locations</div>
+            <button onclick="fetchRepos()" class="w-full flex items-center gap-3 px-3 py-2 bg-primary/10 text-primary rounded-lg transition-colors font-medium text-sm mb-2">
+                <i class="fa-solid fa-cubes"></i> All Repositories
+            </button>
+            <button id="sidebar-root-btn" onclick="navigateTo('')" class="w-full flex items-center gap-3 px-3 py-2 text-slate-400 hover:bg-dark hover:text-slate-200 rounded-lg transition-colors font-medium text-sm hidden">
+                <i class="fa-solid fa-hard-drive"></i> Repo Root
+            </button>
+            
+            <div class="mt-8 text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Security Status</div>
+            <div class="bg-dark rounded-lg p-3 border border-borderDark flex items-start gap-3">
+                <i class="fa-solid fa-shield-check text-green-500 mt-0.5"></i>
+                <div>
+                    <div class="text-xs font-medium text-slate-200">E2E Encryption Active</div>
+                    <div class="text-[10px] text-slate-500 mt-1">AES-256 cipher applied to all uploads/downloads.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-4 border-t border-borderDark flex items-center gap-3 bg-dark">
+            <img id="user-avatar" src="https://placehold.co/100x100/1e293b/ffffff?text=U" alt="User" class="w-9 h-9 rounded-full border border-borderDark object-cover">
+            <div class="flex-1 overflow-hidden">
+                <div id="user-name" class="text-sm font-medium truncate">Not Logged In</div>
+                <div id="repo-name-display" class="text-xs text-slate-500 truncate">repo</div>
+            </div>
+            <button onclick="logout()" class="text-slate-500 hover:text-red-400 transition-colors p-2 rounded-md hover:bg-darker" title="Disconnect">
+                <i class="fa-solid fa-right-from-bracket"></i>
+            </button>
+        </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 flex flex-col h-screen relative bg-darker">
+        
+        <!-- Top Navigation / Breadcrumbs -->
+        <header class="h-16 border-b border-borderDark bg-panel/50 backdrop-blur-md flex items-center justify-between px-4 lg:px-8 z-10 sticky top-0">
+            <div class="flex items-center gap-2 overflow-x-auto scrollbar-hide flex-1" id="breadcrumbs">
+                <!-- Breadcrumbs generated via JS -->
+            </div>
+            
+            <div class="flex items-center gap-3 ml-4" id="header-actions">
+                <!-- View Toggles -->
+                <div class="flex bg-dark border border-borderDark rounded-lg p-1 hidden sm:flex" id="view-toggles">
+                    <button onclick="setViewLayout('grid')" id="btn-view-grid" class="w-7 h-7 rounded-md bg-panel text-white flex items-center justify-center transition-all shadow-sm" title="Grid View"><i class="fa-solid fa-table-cells"></i></button>
+                    <button onclick="setViewLayout('list')" id="btn-view-list" class="w-7 h-7 rounded-md text-slate-400 hover:text-white flex items-center justify-center transition-all" title="List View"><i class="fa-solid fa-list"></i></button>
+                </div>
+
+                <button onclick="refreshCurrentPath()" class="w-9 h-9 rounded-lg bg-dark border border-borderDark flex items-center justify-center text-slate-400 hover:text-white hover:border-slate-500 transition-all" title="Refresh">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
+                
+                <button id="btn-new-repo" onclick="promptCreateRepo()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all shadow-lg shadow-emerald-500/20 hidden sm:flex items-center gap-2">
+                    <i class="fa-solid fa-book-medical"></i> <span>New Repo</span>
+                </button>
+                
+                <button id="btn-new-folder" onclick="promptCreateFolder()" class="bg-dark hover:bg-slate-800 text-slate-200 border border-borderDark px-4 py-2 rounded-lg text-sm font-medium transition-all shadow-lg hidden sm:flex items-center gap-2">
+                    <i class="fa-solid fa-folder-plus"></i> <span>New Folder</span>
+                </button>
+                
+                <div class="relative hidden" id="btn-upload-container">
+                    <input type="file" id="file-upload-input" class="hidden" multiple onchange="handleFilesSelected(event)">
+                    <button onclick="document.getElementById('file-upload-input').click()" class="bg-primary hover:bg-primaryHover text-white px-4 py-2 rounded-lg text-sm font-medium transition-all shadow-lg shadow-primary/20 flex items-center gap-2">
+                        <i class="fa-solid fa-cloud-arrow-up"></i> <span class="hidden sm:inline">Secure Upload</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- File Explorer Workspace -->
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-4 lg:p-8 relative" id="drop-zone">
+            <!-- Drag & Drop Overlay -->
+            <div id="drag-overlay" class="absolute inset-0 z-20 bg-primary/10 border-2 border-dashed border-primary rounded-xl m-4 lg:m-8 flex flex-col items-center justify-center hidden pointer-events-none backdrop-blur-sm">
+                <i class="fa-solid fa-file-arrow-up text-6xl text-primary mb-4 animate-bounce"></i>
+                <h2 class="text-2xl font-bold text-white">Drop files to Encrypt & Upload</h2>
+                <p class="text-slate-400 mt-2">Uploading to current directory</p>
+            </div>
+
+            <!-- Loading State -->
+            <div id="loading-state" class="absolute inset-0 flex flex-col items-center justify-center hidden">
+                <i class="fa-solid fa-circle-notch fa-spin text-4xl text-primary mb-4"></i>
+                <div class="text-slate-400 font-medium">Communicating with GitHub...</div>
+            </div>
+
+            <!-- Empty State -->
+            <div id="empty-state" class="absolute inset-0 flex flex-col items-center justify-center hidden">
+                <div class="w-24 h-24 bg-panel rounded-full flex items-center justify-center mb-6 shadow-xl border border-borderDark">
+                    <i class="fa-regular fa-folder-open text-4xl text-slate-500"></i>
+                </div>
+                <h3 class="text-xl font-medium text-slate-200">This folder is empty</h3>
+                <p class="text-slate-500 mt-2 max-w-sm text-center">Drag and drop files here, or use the Secure Upload button to add encrypted files to this repository.</p>
+                <button onclick="document.getElementById('file-upload-input').click()" class="mt-6 text-primary hover:text-primaryHover font-medium text-sm flex items-center gap-2">
+                    <i class="fa-solid fa-plus"></i> Upload your first file
+                </button>
+            </div>
+
+            <!-- File Grid -->
+            <div id="file-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-20">
+                <!-- File items rendered via JS -->
+            </div>
+        </div>
+
+        <!-- Global Progress Bar for Uploads/Downloads -->
+        <div id="progress-container" class="fixed bottom-0 left-0 right-0 h-1 bg-darker hidden z-50">
+            <div id="progress-bar" class="h-full bg-primary w-0 transition-all duration-300 relative">
+                <div class="absolute inset-0 bg-white/20 animate-pulse"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- State Management ---
+        const State = {
+            token: '',
+            encKey: '',
+            viewMode: 'repos', // 'repos' or 'files'
+            fileViewLayout: 'grid', // 'grid' or 'list'
+            repos: [],
+            selectedRepo: null,
+            currentPath: '',
+            files: [],
+            userProfile: null,
+            isUploading: false
+        };
+
+        // --- DOM Elements ---
+        const UI = {
+            authScreen: document.getElementById('auth-screen'),
+            fileGrid: document.getElementById('file-grid'),
+            emptyState: document.getElementById('empty-state'),
+            loadingState: document.getElementById('loading-state'),
+            breadcrumbs: document.getElementById('breadcrumbs'),
+            dropZone: document.getElementById('drop-zone'),
+            dragOverlay: document.getElementById('drag-overlay'),
+            toastContainer: document.getElementById('toast-container'),
+            progressBar: document.getElementById('progress-bar'),
+            progressContainer: document.getElementById('progress-container'),
+            headerActions: document.getElementById('header-actions'),
+            sidebarRootBtn: document.getElementById('sidebar-root-btn')
+        };
+
+        // --- Initialization ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Load saved config (except encryption key)
+            document.getElementById('auth-token').value = localStorage.getItem('dms_token') || '';
+
+            setupDragAndDrop();
+        });
+
+        // --- UI Helpers ---
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            
+            let icon = '<i class="fa-solid fa-circle-info text-blue-400"></i>';
+            let borderClass = 'border-borderDark';
+            
+            if (type === 'success') { icon = '<i class="fa-solid fa-circle-check text-green-500"></i>'; borderClass = 'border-green-900/50'; }
+            if (type === 'error') { icon = '<i class="fa-solid fa-circle-xmark text-red-500"></i>'; borderClass = 'border-red-900/50'; }
+            if (type === 'warning') { icon = '<i class="fa-solid fa-triangle-exclamation text-amber-500"></i>'; borderClass = 'border-amber-900/50'; }
+
+            toast.className = `animate-slide-down bg-panel border ${borderClass} shadow-xl rounded-lg p-3 flex items-center gap-3 w-max max-w-sm pointer-events-auto`;
+            toast.innerHTML = `${icon} <span class="text-sm text-slate-200 font-medium">${message}</span>`;
+            
+            UI.toastContainer.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(10px)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function toggleLoading(show) {
+            if (show) {
+                UI.fileGrid.classList.add('hidden');
+                UI.emptyState.classList.add('hidden');
+                UI.loadingState.classList.remove('hidden');
+            } else {
+                UI.loadingState.classList.add('hidden');
+            }
+        }
+
+        function showProgress(show, percentage = 0) {
+            if (show) {
+                UI.progressContainer.classList.remove('hidden');
+                UI.progressBar.style.width = `${percentage}%`;
+            } else {
+                UI.progressContainer.classList.add('hidden');
+                UI.progressBar.style.width = '0%';
+            }
+        }
+
+        // --- Custom Modal System ---
+        function openModal(options) {
+            const modal = document.getElementById('custom-modal');
+            const content = document.getElementById('custom-modal-content');
+            
+            document.getElementById('modal-title').innerText = options.title || '';
+            
+            const msgEl = document.getElementById('modal-message');
+            if (options.message) { msgEl.innerText = options.message; msgEl.classList.remove('hidden'); }
+            else msgEl.classList.add('hidden');
+            
+            const inputContainer = document.getElementById('modal-input-container');
+            const inputEl = document.getElementById('modal-input');
+            if (options.showInput) {
+                inputContainer.classList.remove('hidden');
+                inputEl.value = '';
+                inputEl.placeholder = options.inputPlaceholder || '';
+                setTimeout(() => inputEl.focus(), 300);
+            } else {
+                inputContainer.classList.add('hidden');
+            }
+
+            const toggleContainer = document.getElementById('modal-toggle-container');
+            const toggleEl = document.getElementById('modal-toggle');
+            if (options.showToggle) {
+                toggleContainer.classList.remove('hidden');
+                toggleEl.checked = true; // default to private repo for security
+            } else {
+                toggleContainer.classList.add('hidden');
+            }
+            
+            const confirmBtn = document.getElementById('modal-confirm-btn');
+            confirmBtn.innerText = options.confirmText || 'Confirm';
+            confirmBtn.className = `px-4 py-2 rounded-lg text-sm font-medium text-white transition-all shadow-lg ${options.danger ? 'bg-red-600 hover:bg-red-500 shadow-red-500/20' : 'bg-primary hover:bg-primaryHover shadow-primary/20'}`;
+            
+            confirmBtn.onclick = () => {
+                let result = null;
+                if (options.showInput) result = inputEl.value;
+                if (options.showToggle) result = { text: inputEl.value, checked: toggleEl.checked };
+                
+                if (options.onConfirm) options.onConfirm(result);
+                closeModal();
+            };
+            
+            modal.classList.remove('hidden');
+            void modal.offsetWidth; // trigger reflow
+            modal.classList.remove('opacity-0');
+            content.classList.remove('scale-95');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('custom-modal');
+            const content = document.getElementById('custom-modal-content');
+            modal.classList.add('opacity-0');
+            content.classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+
+        // --- View Toggles ---
+        function setViewLayout(layout) {
+            State.fileViewLayout = layout;
+            
+            const gridBtn = document.getElementById('btn-view-grid');
+            const listBtn = document.getElementById('btn-view-list');
+            
+            if (layout === 'grid') {
+                gridBtn.classList.add('bg-panel', 'text-white', 'shadow-sm');
+                gridBtn.classList.remove('text-slate-400');
+                listBtn.classList.remove('bg-panel', 'text-white', 'shadow-sm');
+                listBtn.classList.add('text-slate-400');
+                UI.fileGrid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-20';
+            } else {
+                listBtn.classList.add('bg-panel', 'text-white', 'shadow-sm');
+                listBtn.classList.remove('text-slate-400');
+                gridBtn.classList.remove('bg-panel', 'text-white', 'shadow-sm');
+                gridBtn.classList.add('text-slate-400');
+                UI.fileGrid.className = 'flex flex-col gap-2 pb-20';
+            }
+            
+            if (State.viewMode === 'repos') renderRepos();
+            else renderFiles();
+        }
+
+        // --- Authentication & Setup ---
+        async function login() {
+            const token = document.getElementById('auth-token').value.trim();
+            const encKey = document.getElementById('auth-enc-key').value;
+
+            if (!token || !encKey) {
+                return showToast('Token and Encryption key are required.', 'error');
+            }
+
+            const btn = document.getElementById('btn-login');
+            const ogContent = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Authenticating...';
+            btn.disabled = true;
+
+            try {
+                // Verify Token & Get User Profile
+                const userRes = await fetch('https://api.github.com/user', {
+                    headers: { 'Authorization': `token ${token}` }
+                });
+                
+                if (!userRes.ok) throw new Error('Invalid GitHub Token');
+                State.userProfile = await userRes.json();
+
+                // Success! Set state
+                State.token = token;
+                State.encKey = encKey;
+
+                // Save non-sensitive config
+                localStorage.setItem('dms_token', token);
+
+                // Update UI Sidebar
+                document.getElementById('user-avatar').src = State.userProfile.avatar_url;
+                document.getElementById('user-name').innerText = State.userProfile.login;
+                document.getElementById('repo-name-display').innerText = 'Connected';
+
+                // Hide Auth Screen
+                UI.authScreen.classList.add('opacity-0', 'pointer-events-none');
+                setTimeout(() => UI.authScreen.classList.add('hidden'), 300);
+
+                showToast(`Authenticated as ${State.userProfile.login}`, 'success');
+                
+                // Load Repositories
+                fetchRepos();
+
+            } catch (error) {
+                showToast(error.message, 'error');
+                btn.innerHTML = ogContent;
+                btn.disabled = false;
+            }
+        }
+
+        function logout() {
+            State.encKey = ''; // Destroy key in memory
+            UI.authScreen.classList.remove('hidden');
+            setTimeout(() => UI.authScreen.classList.remove('opacity-0', 'pointer-events-none'), 10);
+            document.getElementById('auth-enc-key').value = '';
+            
+            const btn = document.getElementById('btn-login');
+            btn.innerHTML = `<span>Connect & Authenticate</span> <i class="fa-solid fa-arrow-right"></i>`;
+            btn.disabled = false;
+        }
+
+        // --- GitHub API Interactions ---
+        async function fetchRepos() {
+            toggleLoading(true);
+            try {
+                const res = await fetch('https://api.github.com/user/repos?per_page=100&sort=updated', {
+                    headers: { 
+                        'Authorization': `token ${State.token}`,
+                        'Accept': 'application/vnd.github.v3+json'
+                    }
+                });
+                if (!res.ok) throw new Error('Failed to fetch repositories');
+                
+                State.repos = await res.json();
+                State.viewMode = 'repos';
+                State.selectedRepo = null;
+                State.currentPath = '';
+                
+                document.getElementById('repo-name-display').innerText = 'Select a Repository';
+                
+                // Adjust header actions
+                document.getElementById('btn-new-repo').classList.remove('hidden');
+                document.getElementById('btn-new-repo').classList.add('sm:flex');
+                document.getElementById('btn-new-folder').classList.add('hidden');
+                document.getElementById('btn-new-folder').classList.remove('sm:flex');
+                document.getElementById('btn-upload-container').classList.add('hidden');
+                UI.sidebarRootBtn.classList.add('hidden');
+                
+                renderBreadcrumbs();
+                renderRepos();
+            } catch (error) {
+                showToast(`Failed to load repos: ${error.message}`, 'error');
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        async function ghFetch(path = '', method = 'GET', body = null) {
+            if (!State.selectedRepo) throw new Error("No repository selected");
+            const url = `https://api.github.com/repos/${State.selectedRepo.owner.login}/${State.selectedRepo.name}/contents/${path}`;
+            const headers = {
+                'Authorization': `token ${State.token}`,
+                'Accept': 'application/vnd.github.v3+json',
+            };
+            
+            const options = { method, headers };
+            if (body) {
+                headers['Content-Type'] = 'application/json';
+                options.body = JSON.stringify(body);
+            }
+
+            const response = await fetch(url, options);
+            if (!response.ok && response.status !== 404) {
+                const errData = await response.json().catch(() => ({}));
+                throw new Error(errData.message || `API Error: ${response.status}`);
+            }
+            return response;
+        }
+
+        async function fetchFiles() {
+            toggleLoading(true);
+            try {
+                const res = await ghFetch(State.currentPath);
+                if (res.status === 404) {
+                    State.files = []; // Empty folder (usually happens if a folder was deleted but path remains)
+                } else {
+                    State.files = await res.json();
+                }
+                renderBreadcrumbs();
+                renderFiles();
+            } catch (error) {
+                showToast(`Failed to load directory: ${error.message}`, 'error');
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        // --- Core Encryption & Decryption Engine ---
+        
+        /**
+         * Encrypts a File object and uploads it to GitHub
+         */
+        async function encryptAndUpload(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                
+                // Track read progress
+                reader.onprogress = (e) => {
+                    if (e.lengthComputable) {
+                        const percentLoaded = Math.round((e.loaded / e.total) * 50); // Reading is 50% of the job
+                        showProgress(true, percentLoaded);
+                    }
+                };
+
+                reader.onload = async (e) => {
+                    try {
+                        showProgress(true, 50); // Start encryption phase
+                        
+                        // 1. Read file as Data URL (Base64 representation containing mime type)
+                        const fileDataUrl = e.target.result;
+                        
+                        // 2. Encrypt string using AES-256
+                        // CryptoJS handles the IV creation automatically under the hood when passing a string key
+                        const ciphertext = CryptoJS.AES.encrypt(fileDataUrl, State.encKey).toString();
+                        
+                        showProgress(true, 75); // Start upload phase
+
+                        // 3. Prepare payload for GitHub
+                        // GitHub requires content to be base64 encoded. Our ciphertext is base64, 
+                        // but we encode it again to ensure safe transport via API json body.
+                        const encodedContent = btoa(unescape(encodeURIComponent(ciphertext)));
+                        const filePath = State.currentPath ? `${State.currentPath}/${file.name}` : file.name;
+
+                        // 4. Check if file exists to get SHA (for updating)
+                        let sha = null;
+                        const checkRes = await ghFetch(filePath);
+                        if (checkRes.ok) {
+                            const existing = await checkRes.json();
+                            sha = existing.sha;
+                        }
+
+                        // 5. Upload via API
+                        const body = {
+                            message: `DMS Upload: ${file.name} (Encrypted)`,
+                            content: encodedContent
+                        };
+                        if (sha) body.sha = sha;
+
+                        await ghFetch(filePath, 'PUT', body);
+                        showProgress(true, 100);
+                        setTimeout(() => showProgress(false), 500);
+                        resolve();
+
+                    } catch (err) {
+                        reject(err);
+                    }
+                };
+                reader.onerror = () => reject(new Error("Failed to read file locally."));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        /**
+         * Downloads, decrypts and triggers local save
+         */
+        async function downloadAndDecrypt(fileItem) {
+            const btnId = `btn-dl-${fileItem.sha}`;
+            const btn = document.getElementById(btnId);
+            const ogHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>';
+            btn.disabled = true;
+            
+            showProgress(true, 30); // Fetching
+
+            try {
+                // 1. Fetch file data from GitHub (contains base64 content)
+                const res = await ghFetch(fileItem.path);
+                if (!res.ok) throw new Error("Failed to fetch file from GitHub");
+                const fileData = await res.json();
+                
+                showProgress(true, 60); // Decrypting
+
+                // 2. Decode GitHub's base64 to get our ciphertext string
+                const ciphertext = decodeURIComponent(escape(atob(fileData.content.replace(/\n/g, ''))));
+                
+                // 3. Decrypt the ciphertext back to the original Data URL
+                const decryptedBytes = CryptoJS.AES.decrypt(ciphertext, State.encKey);
+                const decryptedDataUrl = decryptedBytes.toString(CryptoJS.enc.Utf8);
+
+                if (!decryptedDataUrl || !decryptedDataUrl.startsWith('data:')) {
+                    throw new Error("Decryption failed. Incorrect Master Key or file is corrupted/not encrypted.");
+                }
+
+                showProgress(true, 100);
+
+                // 4. Trigger browser download
+                const link = document.createElement('a');
+                link.href = decryptedDataUrl;
+                link.download = fileItem.name;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                
+                showToast(`Decrypted and downloaded: ${fileItem.name}`, 'success');
+
+            } catch (error) {
+                console.error(error);
+                showToast(error.message, 'error');
+            } finally {
+                btn.innerHTML = ogHtml;
+                btn.disabled = false;
+                setTimeout(() => showProgress(false), 500);
+            }
+        }
+
+        function promptDeleteFile(fileItem) {
+            openModal({
+                title: 'Delete File',
+                message: `Are you sure you want to permanently delete '${fileItem.name}'?`,
+                danger: true,
+                confirmText: 'Delete',
+                onConfirm: () => deleteFile(fileItem)
+            });
+        }
+
+        async function deleteFile(fileItem) {
+            const btnId = `btn-del-${fileItem.sha}`;
+            const btn = document.getElementById(btnId);
+            const ogHtml = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            btn.disabled = true;
+
+            try {
+                await ghFetch(fileItem.path, 'DELETE', {
+                    message: `DMS Delete: ${fileItem.name}`,
+                    sha: fileItem.sha
+                });
+                showToast(`Deleted ${fileItem.name}`, 'success');
+                fetchFiles(); // Refresh
+            } catch (error) {
+                showToast(`Delete failed: ${error.message}`, 'error');
+                btn.innerHTML = ogHtml;
+                btn.disabled = false;
+            }
+        }
+
+        function promptCreateFolder() {
+            openModal({
+                title: 'Create Folder',
+                showInput: true,
+                inputPlaceholder: 'New Folder Name',
+                confirmText: 'Create',
+                onConfirm: (name) => createFolder(name)
+            });
+        }
+
+        async function createFolder(folderName) {
+            if (!folderName) return;
+            
+            // Clean up name to prevent path issues
+            const cleanName = folderName.replace(/[^a-zA-Z0-9_\- ]/g, '').trim();
+            if (!cleanName) return showToast('Invalid folder name', 'error');
+
+            const path = State.currentPath ? `${State.currentPath}/${cleanName}/.gitkeep` : `${cleanName}/.gitkeep`;
+
+            toggleLoading(true);
+            try {
+                const body = {
+                    message: `DMS Create Folder: ${cleanName}`,
+                    content: 'S2VlcCB0aGlzIGZvbGRlcg==' // Base64 for "Keep this folder"
+                };
+                await ghFetch(path, 'PUT', body);
+                showToast(`Folder '${cleanName}' created`, 'success');
+                fetchFiles();
+            } catch(e) {
+                showToast(e.message, 'error');
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        function promptDeleteFolder(folderPath, folderName) {
+            openModal({
+                title: 'Delete Folder',
+                message: `Delete folder '${folderName}'? It must be empty to be deleted directly here.`,
+                danger: true,
+                confirmText: 'Delete',
+                onConfirm: () => deleteFolder(folderPath, folderName)
+            });
+        }
+
+        async function deleteFolder(folderPath, folderName) {
+            try {
+                // Check folder contents
+                const res = await ghFetch(folderPath);
+                if (!res.ok) throw new Error("Could not read folder");
+                const contents = await res.json();
+                
+                const actualFiles = contents.filter(f => f.name !== '.gitkeep');
+                
+                if (actualFiles.length > 0) {
+                    return showToast('Folder is not empty. Please open it and delete its files first.', 'error');
+                }
+
+                // Delete the .gitkeep file to remove the folder tracking
+                const gitkeepFile = contents.find(f => f.name === '.gitkeep');
+                if (gitkeepFile) {
+                    toggleLoading(true);
+                    await ghFetch(gitkeepFile.path, 'DELETE', {
+                        message: `DMS Delete Folder: ${folderName}`,
+                        sha: gitkeepFile.sha
+                    });
+                    showToast(`Folder deleted`, 'success');
+                    fetchFiles();
+                } else {
+                    showToast(`Folder seems empty in Git natively.`, 'info');
+                }
+            } catch (error) {
+                showToast(`Delete folder failed: ${error.message}`, 'error');
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        function promptCreateRepo() {
+            openModal({
+                title: 'Create Repository',
+                showInput: true,
+                inputPlaceholder: 'Repository Name (e.g., Secure-DMS-Files)',
+                showToggle: true,
+                confirmText: 'Create Repo',
+                onConfirm: (res) => createRepo(res.text, res.checked)
+            });
+        }
+
+        async function createRepo(name, isPrivate) {
+            const cleanName = name.replace(/[^a-zA-Z0-9_\-]/g, '').trim();
+            if (!cleanName) return showToast('Invalid repository name. Use letters, numbers, and hyphens.', 'error');
+
+            toggleLoading(true);
+            try {
+                const res = await fetch('https://api.github.com/user/repos', {
+                    method: 'POST',
+                    headers: { 
+                        'Authorization': `token ${State.token}`,
+                        'Accept': 'application/vnd.github.v3+json',
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        name: cleanName,
+                        private: isPrivate,
+                        description: 'Created via GitCloud DMS',
+                        auto_init: true // Creates a README so the main branch is initialized
+                    })
+                });
+                
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.message || 'Failed to create repository');
+                }
+                
+                showToast(`Repository '${cleanName}' created successfully`, 'success');
+                fetchRepos(); // Refresh repo list
+            } catch (error) {
+                showToast(`Create Repo Error: ${error.message}`, 'error');
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+
+        // --- UI Rendering ---
+        
+        function selectRepo(repo) {
+            State.selectedRepo = repo;
+            State.viewMode = 'files';
+            State.currentPath = '';
+            document.getElementById('repo-name-display').innerText = repo.full_name;
+            
+            // Adjust header actions
+            document.getElementById('btn-new-repo').classList.add('hidden');
+            document.getElementById('btn-new-repo').classList.remove('sm:flex');
+            document.getElementById('btn-new-folder').classList.remove('hidden');
+            document.getElementById('btn-new-folder').classList.add('sm:flex');
+            document.getElementById('btn-upload-container').classList.remove('hidden');
+            UI.sidebarRootBtn.classList.remove('hidden');
+            
+            fetchFiles();
+        }
+
+        function navigateTo(path) {
+            State.currentPath = path;
+            fetchFiles();
+        }
+
+        function refreshCurrentPath() {
+            if (State.viewMode === 'repos') fetchRepos();
+            else fetchFiles();
+        }
+
+        function renderBreadcrumbs() {
+            UI.breadcrumbs.innerHTML = '';
+            
+            // Repositories Root
+            const reposBtn = document.createElement('button');
+            reposBtn.className = `text-sm font-medium transition-colors ${State.viewMode === 'repos' ? 'text-white pointer-events-none' : 'text-slate-400 hover:text-white'}`;
+            reposBtn.innerHTML = '<i class="fa-solid fa-cubes mr-1"></i> Repositories';
+            reposBtn.onclick = () => fetchRepos();
+            UI.breadcrumbs.appendChild(reposBtn);
+
+            if (State.viewMode === 'repos' || !State.selectedRepo) return;
+
+            // Separator
+            let sep = document.createElement('span');
+            sep.className = 'text-slate-600 mx-2 text-xs';
+            sep.innerHTML = '<i class="fa-solid fa-chevron-right"></i>';
+            UI.breadcrumbs.appendChild(sep);
+
+            // Repo Root
+            const repoRootBtn = document.createElement('button');
+            repoRootBtn.className = `text-sm font-medium transition-colors ${State.currentPath === '' ? 'text-white pointer-events-none' : 'text-slate-400 hover:text-white'}`;
+            repoRootBtn.innerHTML = `<i class="fa-solid fa-hard-drive mr-1"></i> ${State.selectedRepo.name}`;
+            repoRootBtn.onclick = () => navigateTo('');
+            UI.breadcrumbs.appendChild(repoRootBtn);
+
+            if (!State.currentPath) return;
+
+            const parts = State.currentPath.split('/');
+            let accumulatedPath = '';
+
+            parts.forEach((part, index) => {
+                accumulatedPath += (index === 0 ? '' : '/') + part;
+                const pathCopy = accumulatedPath; // Closure fix
+
+                // Separator
+                const sep = document.createElement('span');
+                sep.className = 'text-slate-600 mx-2 text-xs';
+                sep.innerHTML = '<i class="fa-solid fa-chevron-right"></i>';
+                UI.breadcrumbs.appendChild(sep);
+
+                // Segment
+                const btn = document.createElement('button');
+                const isLast = index === parts.length - 1;
+                btn.className = `text-sm font-medium transition-colors truncate max-w-[150px] ${isLast ? 'text-white pointer-events-none' : 'text-slate-400 hover:text-white'}`;
+                btn.innerText = part;
+                if (!isLast) btn.onclick = () => navigateTo(pathCopy);
+                
+                UI.breadcrumbs.appendChild(btn);
+            });
+        }
+
+        function formatBytes(bytes, decimals = 1) {
+            if (!+bytes) return '0 Bytes';
+            const k = 1024;
+            const dm = decimals < 0 ? 0 : decimals;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
+        }
+
+        function getFileIcon(filename) {
+            const ext = filename.split('.').pop().toLowerCase();
+            const iconMap = {
+                'pdf': 'fa-file-pdf text-red-400',
+                'doc': 'fa-file-word text-blue-400', 'docx': 'fa-file-word text-blue-400',
+                'xls': 'fa-file-excel text-emerald-400', 'xlsx': 'fa-file-excel text-emerald-400',
+                'png': 'fa-file-image text-purple-400', 'jpg': 'fa-file-image text-purple-400', 'jpeg': 'fa-file-image text-purple-400', 'gif': 'fa-file-image text-purple-400',
+                'zip': 'fa-file-zipper text-amber-400', 'rar': 'fa-file-zipper text-amber-400',
+                'txt': 'fa-file-lines text-slate-300', 'md': 'fa-file-lines text-slate-300',
+                'js': 'fa-file-code text-yellow-400', 'html': 'fa-file-code text-orange-400', 'css': 'fa-file-code text-blue-300', 'json': 'fa-file-code text-green-300'
+            };
+            return iconMap[ext] || 'fa-file-shield text-primary'; // Default is encrypted shield
+        }
+
+        function renderRepos() {
+            UI.fileGrid.innerHTML = '';
+            
+            if (State.repos.length === 0) {
+                UI.fileGrid.classList.add('hidden');
+                UI.emptyState.classList.remove('hidden');
+                UI.emptyState.querySelector('h3').innerText = "No repositories found";
+                UI.emptyState.querySelector('p').innerText = "Create a repository on GitHub first.";
+                return;
+            }
+
+            UI.emptyState.classList.add('hidden');
+            UI.fileGrid.classList.remove('hidden');
+
+            const isList = State.fileViewLayout === 'list';
+
+            State.repos.forEach(repo => {
+                const card = document.createElement('div');
+                card.onclick = () => selectRepo(repo);
+                
+                const isPrivate = repo.private ? '<i class="fa-solid fa-lock text-[10px] text-amber-500 ml-2" title="Private"></i>' : '';
+                
+                if (isList) {
+                    card.className = 'bg-panel border border-borderDark rounded-xl p-3 hover:border-primary hover:bg-slate-800 transition-all cursor-pointer group flex items-center gap-4';
+                    card.innerHTML = `
+                        <div class="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-book-bookmark text-xl text-primary group-hover:scale-110 transition-transform"></i>
+                        </div>
+                        <div class="flex-1 overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between">
+                            <div>
+                                <h3 class="font-medium text-slate-200 truncate flex items-center" title="${repo.name}">${repo.name} ${isPrivate}</h3>
+                                <p class="text-xs text-slate-500 truncate">${repo.owner.login}</p>
+                            </div>
+                            <div class="text-[10px] text-slate-500 hidden sm:flex items-center gap-4 mt-1 sm:mt-0">
+                                <span><i class="fa-regular fa-star mr-1"></i>${repo.stargazers_count}</span>
+                                <span>Updated: ${new Date(repo.updated_at).toLocaleDateString()}</span>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    card.className = 'bg-panel border border-borderDark rounded-xl p-4 hover:border-primary hover:bg-slate-800 transition-all cursor-pointer group relative overflow-hidden flex flex-col';
+                    card.innerHTML = `
+                        <div class="flex items-start gap-3 mb-2 flex-1">
+                            <i class="fa-solid fa-book-bookmark text-3xl text-primary group-hover:scale-110 transition-transform"></i>
+                            <div class="flex-1 overflow-hidden pt-1">
+                                <h3 class="font-medium text-slate-200 truncate flex items-center" title="${repo.name}">${repo.name} ${isPrivate}</h3>
+                                <p class="text-xs text-slate-500 truncate">${repo.owner.login}</p>
+                            </div>
+                        </div>
+                        <div class="mt-4 text-[10px] text-slate-500 flex justify-between border-t border-borderDark pt-2">
+                            <span><i class="fa-regular fa-star mr-1"></i>${repo.stargazers_count}</span>
+                            <span>Updated: ${new Date(repo.updated_at).toLocaleDateString()}</span>
+                        </div>
+                    `;
+                }
+                UI.fileGrid.appendChild(card);
+            });
+        }
+
+        function renderFiles() {
+            UI.fileGrid.innerHTML = '';
+            
+            // Filter out internal GitHub files if needed (e.g. .gitkeep)
+            const visibleItems = State.files.filter(f => f.name !== '.gitkeep');
+
+            if (visibleItems.length === 0) {
+                UI.fileGrid.classList.add('hidden');
+                UI.emptyState.classList.remove('hidden');
+                UI.emptyState.querySelector('h3').innerText = "This folder is empty";
+                UI.emptyState.querySelector('p').innerText = "Drag and drop files here, or use the Secure Upload button to add encrypted files to this repository.";
+                return;
+            }
+
+            UI.emptyState.classList.add('hidden');
+            UI.fileGrid.classList.remove('hidden');
+
+            const isList = State.fileViewLayout === 'list';
+
+            // Sort: Folders first, then files alphabetically
+            visibleItems.sort((a, b) => {
+                if (a.type === b.type) return a.name.localeCompare(b.name);
+                return a.type === 'dir' ? -1 : 1;
+            });
+
+            visibleItems.forEach(item => {
+                const card = document.createElement('div');
+                
+                if (item.type === 'dir') {
+                    const safePathStr = JSON.stringify(item.path).replace(/"/g, '&quot;');
+                    const safeNameStr = JSON.stringify(item.name).replace(/"/g, '&quot;');
+                    
+                    if (isList) {
+                        card.className = 'bg-panel border border-borderDark rounded-xl p-3 hover:border-slate-500 hover:bg-slate-800 transition-all group flex items-center justify-between gap-4';
+                        card.innerHTML = `
+                            <div class="flex items-center gap-4 flex-1 cursor-pointer" onclick='navigateTo(${safePathStr})'>
+                                <div class="w-10 h-10 bg-amber-400/10 rounded-lg flex items-center justify-center shrink-0">
+                                    <i class="fa-solid fa-folder text-xl text-amber-400 group-hover:scale-110 transition-transform"></i>
+                                </div>
+                                <div class="flex-1 overflow-hidden">
+                                    <h3 class="font-medium text-slate-200 truncate" title="${item.name}">${item.name}</h3>
+                                </div>
+                            </div>
+                            <div class="opacity-0 group-hover:opacity-100 transition-opacity ml-4 shrink-0">
+                                <button onclick='promptDeleteFolder(${safePathStr}, ${safeNameStr})' class="bg-dark hover:bg-red-900/30 hover:text-red-400 hover:border-red-900 text-slate-400 border border-borderDark px-3 py-1.5 flex items-center justify-center rounded-lg transition-colors text-xs gap-1" title="Delete Folder">
+                                    <i class="fa-solid fa-trash-can"></i> <span class="hidden sm:inline">Delete</span>
+                                </button>
+                            </div>
+                        `;
+                    } else {
+                        card.className = 'bg-panel border border-borderDark rounded-xl p-4 hover:border-slate-500 hover:bg-slate-800 transition-all group relative overflow-hidden flex flex-col';
+                        card.innerHTML = `
+                            <div class="flex items-start gap-3 mb-2 cursor-pointer flex-1" onclick='navigateTo(${safePathStr})'>
+                                <i class="fa-solid fa-folder text-3xl text-amber-400 group-hover:scale-110 transition-transform"></i>
+                                <div class="flex-1 overflow-hidden pt-1">
+                                    <h3 class="font-medium text-slate-200 truncate" title="${item.name}">${item.name}</h3>
+                                    <p class="text-xs text-slate-500">Folder</p>
+                                </div>
+                            </div>
+                            <div class="flex justify-end gap-2 border-t border-borderDark pt-3 mt-auto relative z-10 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button onclick='promptDeleteFolder(${safePathStr}, ${safeNameStr})' class="bg-dark hover:bg-red-900/30 hover:text-red-400 hover:border-red-900 text-slate-400 border border-borderDark w-full py-1.5 flex items-center justify-center rounded-lg transition-colors text-xs gap-1" title="Delete Folder">
+                                    <i class="fa-solid fa-trash-can"></i> Delete Folder
+                                </button>
+                            </div>
+                        `;
+                    }
+                } else {
+                    const iconClass = getFileIcon(item.name);
+                    const safeItemStr = JSON.stringify(item).replace(/"/g, '&quot;');
+                    
+                    if (isList) {
+                        card.className = 'bg-panel border border-borderDark rounded-xl p-3 hover:border-slate-500 hover:bg-slate-800 transition-all group flex items-center justify-between gap-4';
+                        card.innerHTML = `
+                            <div class="flex items-center gap-4 flex-1 overflow-hidden">
+                                <div class="relative shrink-0 w-10 h-10 bg-slate-800 border border-borderDark rounded-lg flex items-center justify-center">
+                                    <i class="fa-solid ${iconClass} text-xl group-hover:scale-105 transition-transform"></i>
+                                    <div class="absolute -bottom-1 -right-1 w-4 h-4 bg-dark rounded-full flex items-center justify-center border border-borderDark">
+                                        <i class="fa-solid fa-lock text-[8px] text-green-400"></i>
+                                    </div>
+                                </div>
+                                <div class="flex-1 overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <h3 class="font-medium text-sm text-slate-200 truncate leading-tight" title="${item.name}">${item.name}</h3>
+                                    <p class="text-[10px] font-mono text-slate-500 shrink-0">${formatBytes(item.size)} (Cipher)</p>
+                                </div>
+                            </div>
+                            <div class="flex justify-end gap-2 ml-4 shrink-0">
+                                <button id="btn-dl-${item.sha}" onclick='downloadAndDecrypt(${safeItemStr})' class="bg-dark hover:bg-primary/20 hover:text-primary hover:border-primary text-slate-300 border border-borderDark px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5">
+                                    <i class="fa-solid fa-unlock"></i> <span class="hidden sm:inline">Decrypt</span>
+                                </button>
+                                <button id="btn-del-${item.sha}" onclick='promptDeleteFile(${safeItemStr})' class="bg-dark hover:bg-red-900/30 hover:text-red-400 hover:border-red-900 text-slate-400 border border-borderDark w-8 h-8 flex items-center justify-center rounded-lg transition-colors" title="Delete">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        `;
+                    } else {
+                        card.className = 'bg-panel border border-borderDark rounded-xl p-4 hover:border-slate-500 hover:bg-slate-800 transition-all group relative overflow-hidden flex flex-col';
+                        card.innerHTML = `
+                            <div class="flex items-start gap-3 mb-4 flex-1">
+                                <div class="relative">
+                                    <i class="fa-solid ${iconClass} text-3xl group-hover:scale-105 transition-transform"></i>
+                                    <div class="absolute -bottom-1 -right-1 w-4 h-4 bg-dark rounded-full flex items-center justify-center border border-borderDark">
+                                        <i class="fa-solid fa-lock text-[8px] text-green-400"></i>
+                                    </div>
+                                </div>
+                                <div class="flex-1 overflow-hidden pt-0.5">
+                                    <h3 class="font-medium text-sm text-slate-200 truncate leading-tight mb-1" title="${item.name}">${item.name}</h3>
+                                    <p class="text-[10px] font-mono text-slate-500 truncate">${formatBytes(item.size)} (Ciphertext)</p>
+                                </div>
+                            </div>
+                            
+                            <div class="flex justify-end gap-2 border-t border-borderDark pt-3 mt-auto relative z-10">
+                                <button id="btn-dl-${item.sha}" onclick='downloadAndDecrypt(${safeItemStr})' class="flex-1 bg-dark hover:bg-primary/20 hover:text-primary hover:border-primary text-slate-300 border border-borderDark px-3 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5">
+                                    <i class="fa-solid fa-unlock"></i> Decrypt
+                                </button>
+                                <button id="btn-del-${item.sha}" onclick='promptDeleteFile(${safeItemStr})' class="bg-dark hover:bg-red-900/30 hover:text-red-400 hover:border-red-900 text-slate-400 border border-borderDark w-8 flex items-center justify-center rounded-lg transition-colors" title="Delete">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        `;
+                    }
+                }
+                
+                UI.fileGrid.appendChild(card);
+            });
+        }
+
+        // --- File Upload Handling & Drag/Drop ---
+        
+        async function processUploadQueue(files) {
+            if (State.isUploading) return showToast('An upload is already in progress.', 'warning');
+            if (files.length === 0) return;
+
+            State.isUploading = true;
+            let successCount = 0;
+            let failCount = 0;
+
+            showToast(`Starting secure upload for ${files.length} file(s)...`);
+
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                // Soft limit warning (Browser memory might crash on massive files since we read to RAM for AES)
+                if (file.size > 25 * 1024 * 1024) {
+                    showToast(`Skipped ${file.name} - over 25MB limit for browser encryption.`, 'error');
+                    failCount++;
+                    continue;
+                }
+
+                try {
+                    await encryptAndUpload(file);
+                    successCount++;
+                } catch (err) {
+                    console.error(`Error uploading ${file.name}:`, err);
+                    showToast(`Failed to upload ${file.name}`, 'error');
+                    failCount++;
+                }
+            }
+
+            State.isUploading = false;
+            
+            if (successCount > 0) {
+                showToast(`Successfully encrypted & uploaded ${successCount} file(s).`, 'success');
+                fetchFiles(); // Refresh view
+            }
+        }
+
+        function handleFilesSelected(event) {
+            if (State.viewMode === 'repos') return showToast('Please select a repository first', 'error');
+            processUploadQueue(event.target.files);
+            event.target.value = ''; // Reset input
+        }
+
+        function setupDragAndDrop() {
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                UI.dropZone.addEventListener(eventName, preventDefaults, false);
+            });
+
+            function preventDefaults(e) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                UI.dropZone.addEventListener(eventName, () => {
+                    if (State.viewMode !== 'repos') UI.dragOverlay.classList.remove('hidden');
+                }, false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                UI.dropZone.addEventListener(eventName, (e) => {
+                    // Only hide if we're leaving the main drop zone, not hovering over children
+                    if (e.type === 'dragleave' && e.relatedTarget && UI.dropZone.contains(e.relatedTarget)) {
+                        return;
+                    }
+                    UI.dragOverlay.classList.add('hidden');
+                }, false);
+            });
+
+            UI.dropZone.addEventListener('drop', (e) => {
+                if (State.viewMode === 'repos') return showToast('Please select a repository first before uploading', 'warning');
+                const dt = e.dataTransfer;
+                const files = dt.files;
+                processUploadQueue(files);
+            }, false);
+        }
+
+    </script>
+</body>
+</html>
